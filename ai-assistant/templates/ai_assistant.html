@@ -1,0 +1,170 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+<style>
+.ai-assistant-collapse,
+.ai-assistant-collapse *,
+.ai-assistant-collapse *::before,
+.ai-assistant-collapse *::after {
+  box-sizing: border-box;
+}
+.ai-assistant-collapse > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.ai-assistant-collapse > summary::-webkit-details-marker {
+  display: none;
+}
+.ai-assistant-collapse__arrow::before {
+  content: '▸';
+  display: inline-block;
+  width: 1em;
+}
+.ai-assistant-collapse[open] .ai-assistant-collapse__arrow::before {
+  content: '▾';
+}
+.ai-assistant-collapse__hint {
+  margin-left: 0.5em;
+  font-size: 0.8em;
+  font-weight: normal;
+  opacity: 0.65;
+}
+</style>
+<div class="row">
+  <div class="medium-9 columns">
+    <div class="section">
+      <div class="section__header">
+        <h1 class="section__title">AI 错题分析</h1>
+      </div>
+      <div class="section__body typo">
+        {% if not enabled %}
+          <blockquote class="warn">管理员尚未启用 AI 错题分析功能（系统设置 → 开启「启用 AI 错题分析」）。</blockquote>
+        {% elif not configured %}
+          <blockquote class="warn">管理员尚未配置大模型接口地址或模型名称，暂时无法发起分析。</blockquote>
+        {% else %}
+          <p>当前模型：<code>{{ modelName }}</code></p>
+        {% endif %}
+        <p>选择你最近的未通过提交，或手动填写一道错题，AI 将返回错误原因、知识点定位、解题思路、改进建议与易错点提示。</p>
+      </div>
+    </div>
+
+    <div class="section" id="ai-assistant-panel" data-enabled="{{ 'true' if (enabled and configured) else 'false' }}">
+      <div class="section__header">
+        <h1 class="section__title">从我的错题中选择</h1>
+      </div>
+      <div class="section__body">
+        {% if records.length %}
+        <form id="ai-assistant-record-form" class="ai-assistant-form" method="post" action="/ai-assistant/analyze">
+          <input type="hidden" name="source" value="record">
+          <div class="row"><div class="columns">
+            <label class="material-label" for="ai-assistant-rid">选择未通过的提交记录</label>
+            <select id="ai-assistant-rid" name="rid" class="textbox" required>
+              {% for record in records %}
+              <option value="{{ record.rid }}" {% if record.rid === prefillRid %}selected{% endif %}>
+                [{{ record.statusText }}] {{ record.title }} (#{{ record.pid }}, {{ record.lang }}, 得分 {{ record.score }}, {{ record.time }})
+              </option>
+              {% endfor %}
+            </select>
+          </div></div>
+          <button type="submit" class="rounded primary button ai-assistant-submit">开始分析</button>
+        </form>
+        {% else %}
+          <p>暂无未通过的提交记录，可在下方手动提交错题。</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <details class="section ai-assistant-collapse" id="ai-assistant-manual-section" {% if result and result.meta and result.meta.source == 'manual' %}open{% endif %}>
+      <summary class="section__header">
+        <h1 class="section__title"><span class="ai-assistant-collapse__arrow" aria-hidden="true"></span>手动提交错题<span class="ai-assistant-collapse__hint">点击展开 / 收起</span></h1>
+      </summary>
+      <div class="section__body">
+        <form id="ai-assistant-manual-form" class="ai-assistant-form" method="post" action="/ai-assistant/analyze">
+          <input type="hidden" name="source" value="manual">
+          <div class="row"><div class="columns">
+            <label for="ai-manual-title">题目名称（可选）</label>
+            <input id="ai-manual-title" name="title" type="text" class="textbox" maxlength="200" placeholder="例如：A+B Problem">
+          </div></div>
+          <div class="row"><div class="columns">
+            <label for="ai-manual-statement">题目描述 / 错题内容 *</label>
+            <textarea id="ai-manual-statement" name="statement" class="textbox" rows="6" placeholder="粘贴题目描述、输入输出格式、数据范围、样例等"></textarea>
+          </div></div>
+          <div class="row"><div class="columns">
+            <label for="ai-manual-code">你的代码或答案（建议填写）</label>
+            <textarea id="ai-manual-code" name="code" class="textbox" rows="8" spellcheck="false" placeholder="粘贴提交的代码或答案"></textarea>
+          </div></div>
+          <div class="row">
+            <div class="columns medium-4">
+              <label for="ai-manual-lang">编程语言</label>
+              <input id="ai-manual-lang" name="lang" type="text" class="textbox" maxlength="80" placeholder="例如：C++">
+            </div>
+            <div class="columns medium-8">
+              <label for="ai-manual-verdict">评测结果（可选）</label>
+              <input id="ai-manual-verdict" name="verdict" type="text" class="textbox" maxlength="500" placeholder="例如：Wrong Answer / 运行超时">
+            </div>
+          </div>
+          <div class="row"><div class="columns">
+            <label for="ai-manual-detail">错误信息 / 评测详情（可选）</label>
+            <textarea id="ai-manual-detail" name="judgeDetail" class="textbox" rows="3" placeholder="例如：测试点 #3 输出错误，或编译报错信息"></textarea>
+          </div></div>
+          <button type="submit" class="rounded primary button ai-assistant-submit">开始分析</button>
+        </form>
+      </div>
+    </details>
+
+    <div class="section" id="ai-assistant-result-section" {% if not result %}style="display:none"{% endif %}>
+      <div class="section__header">
+        <h1 class="section__title">分析结果</h1>
+      </div>
+      <div class="section__body typo" id="ai-assistant-result">
+        {% if result %}
+        <p>{{ result.analysis.summary }}</p>
+        <h3>错误原因</h3>
+        <ul>
+          {% for item in result.analysis.errorReasons %}
+          <li>{% if item.type %}<strong>{{ item.type }}</strong>：{% endif %}{{ item.reason }}</li>
+          {% endfor %}
+        </ul>
+        <h3>知识点定位</h3>
+        <ul>
+          {% for item in result.analysis.knowledgePoints %}
+          <li><strong>{{ item.name }}</strong>{% if item.category %}（{{ item.category }}）{% endif %}{% if item.description %}：{{ item.description }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+        <h3>解题思路</h3>
+        <ol>
+          {% for item in result.analysis.solutionApproach %}
+          <li>{{ item.content }}</li>
+          {% endfor %}
+        </ol>
+        <h3>改进建议</h3>
+        <ul>
+          {% for item in result.analysis.improvementSuggestions %}
+          <li>{{ item }}</li>
+          {% endfor %}
+        </ul>
+        <h3>易错点提示</h3>
+        <ul>
+          {% for item in result.analysis.pitfallTips %}
+          <li>{{ item }}</li>
+          {% endfor %}
+        </ul>
+        <p class="help-text">模型：{{ result.meta.model }}，耗时：{{ result.meta.elapsedMs }} ms</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="medium-3 columns">
+    <div class="section side">
+      <div class="section__header">
+        <h1 class="section__title">说明</h1>
+      </div>
+      <div class="section__body typo">
+        <p>分析结果由大模型生成，仅供参考，请结合题目和评测信息自行判断。</p>
+        <p>仅支持分析你本人（或你有权限查看）的提交记录；手动提交的内容仅用于本次分析，不会保存。</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

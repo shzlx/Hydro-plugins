@@ -1,0 +1,10 @@
+{
+    "name": "@hydrooj/ai-assistant",
+    "version": "0.1.0",
+    "description": "AI powered wrong-problem analysis plugin for Hydro",
+    "main": "index.ts",
+    "license": "AGPL-3.0-or-later",
+    "hydro": {
+        "cli": false
+    }
+}
