@@ -1,0 +1,61 @@
+name: Publish to npm
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.dir }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: ai-assistant
+            name: '@hydrooj/ai-assistant'
+          - dir: shop
+            name: '@shzlx/shop'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+
+      - name: Verify package metadata
+        working-directory: ${{ matrix.dir }}
+        run: |
+          test -f package.json
+          node -e "const p = require('./package.json'); if (p.name !== '${{ matrix.name }}') { console.error('package.json name mismatch: expected ${{ matrix.name }}, got ' + p.name); process.exit(1); }"
+
+      - name: Publish if version is new
+        working-directory: ${{ matrix.dir }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          VERSION=$(node -p "require('./package.json').version")
+          echo "Checking ${NAME}@${VERSION} on npm"
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::NPM_TOKEN secret is not configured. Skipping ${NAME}@${VERSION}. Add NPM_TOKEN in repository Settings -> Secrets and variables -> Actions, then re-run this workflow."
+            exit 0
+          fi
+          if npm view "${NAME}@${VERSION}" version >/dev/null 2>&1; then
+            echo "::notice::${NAME}@${VERSION} already exists on npm, skipping publish."
+            exit 0
+          fi
+          echo "Publishing ${NAME}@${VERSION}"
+          npm publish --access public
