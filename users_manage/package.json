@@ -1,6 +1,6 @@
 {
     "name": "@shzlx/users_manage",
-    "version": "0.0.2",
+    "version": "0.0.3",
     "description": "Hydro realname module",
     "main": "index.ts",
     "author": "cqzym1985",
