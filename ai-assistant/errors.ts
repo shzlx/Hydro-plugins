@@ -6,12 +6,6 @@ export const AiDisabledError = CreateError(
     'AI assistant is not enabled by administrator.',
 );
 
-export const AiContestNotEndedError = CreateError(
-    'AiContestNotEndedError',
-    ForbiddenError,
-    '比赛尚未结束，比赛结束后才能使用 AI 错题分析。',
-);
-
 export const AiInsufficientQuotaError = CreateError(
     'AiInsufficientQuotaError',
     ForbiddenError,

@@ -8,11 +8,9 @@
 - **多种发起方式**
   - 选择本人最近的未通过提交记录。
   - 手动填写题目描述、代码、语言与评测结果。
-  - **作业/比赛自动分析**：从作业或比赛查看未通过提交详情时，自动识别来源作业/比赛与当前题目，并立即展示分析结果，无需再次选择或手动触发。
-- **比赛时间限制**：比赛记录只有在比赛结束后才允许分析；进行中的比赛不发起模型请求，服务端接口同样拦截。
 - **使用次数与硬币商城联动**：需先通过 `@shzlx/shop` 购买使用次数；未购买或次数不足禁止分析；仅分析成功并生成结果后扣减 1 次，失败、超时或异常不扣次数。
 - **结构化输出**：错误原因、知识点定位、解题思路、改进建议、易错点提示，统一返回并渲染。
-- **异常处理与权限控制**：区分功能未启用、配置缺失、超时、上游错误、非法响应、比赛未结束、无权限等场景。
+- **异常处理与权限控制**：区分功能未启用、配置缺失、超时、上游错误、非法响应、使用次数不足、无权限等场景。
 
 ## 目录结构
 
@@ -20,7 +18,7 @@
 plugins/ai-assistant/
 ├── index.ts                  # 插件入口：i18n、设置注册、路由注册
 ├── config.ts                 # 配置 Schema、默认值、读取与钳制
-├── handlers.ts               # 页面与 API 处理器、权限和来源识别
+├── handlers.ts               # 页面与 API 处理器、权限校验
 ├── llm.ts                    # 提示词渲染、OpenAI 兼容接口调用、JSON 解析与归一化
 ├── errors.ts                 # 自定义错误类型与状态码
 ├── quota.ts                  # 用户使用次数存取、原子扣减与日志
@@ -28,7 +26,7 @@ plugins/ai-assistant/
 ├── templates/
 │   └── ai_assistant.html     # 错题分析页面（含表单回退渲染）
 ├── frontend/
-│   └── ai_assistant.page.ts  # 页面交互、自动分析与结果渲染
+│   └── ai_assistant.page.ts  # 页面交互与结果渲染
 ├── test/
 │   └── mock-llm.js           # 本地验证用 OpenAI 兼容 mock 服务
 ├── README.md
@@ -88,35 +86,7 @@ git submodule update --remote plugins
 |---|---|---|
 | `/ai-assistant` | GET | 用户页面：展示最近未通过提交、手动提交表单和当前模型状态 |
 | `/ai-assistant/records` | GET | 返回当前用户最近的未通过提交列表（JSON） |
-| `/ai-assistant/context?rid=<rid>` | GET | 识别指定提交的来源：作业/比赛、来源标题、当前题目、是否错题、比赛是否结束及是否可分析（JSON） |
 | `/ai-assistant/analyze` | POST | 发起分析；支持 JSON 请求与普通 HTML 表单回退 |
-
-### `/ai-assistant/context` 响应示例
-
-```json
-{
-  "ok": true,
-  "rid": "6b26729ac63140dfa1583951",
-  "isWrong": true,
-  "sourceType": "homework",
-  "sourceTitle": "周末作业一",
-  "tid": "6b26729ac63140dfa158394b",
-  "contestEnded": false,
-  "enabled": true,
-  "configured": true,
-  "canAnalyze": true,
-  "blockedReason": "",
-  "quota": 2,
-  "hasQuota": true,
-  "purchaseCost": 15,
-  "shopAvailable": true,
-  "quotaGoodsId": 1,
-  "problemTitle": "A+B 错题",
-  "pid": "P1000"
-}
-```
-
-`blockedReason` 可能值：`contest_not_ended`、`disabled`、`not_configured`、`no_quota`、`shop_unavailable`、`not_wrong`、`not_assignment`。
 
 ### `/ai-assistant/analyze` 请求与响应
 
@@ -148,9 +118,6 @@ JSON 请求示例：
     "model": "mock-model",
     "elapsedMs": 104,
     "source": "record",
-    "sourceType": "homework",
-    "sourceTitle": "周末作业一",
-    "tid": "6b26729ac63140dfa158394b",
     "remainingQuota": 1
   }
 }
@@ -164,21 +131,6 @@ JSON 请求示例：
 - 发起分析前校验使用次数，次数为 0 时返回 403 `AiInsufficientQuotaError`，前端不发起模型请求。
 - 仅当模型返回有效结构化结果后原子扣除 1 次；分析失败、超时、上游异常、合法 JSON 校验失败等均不扣次数。
 - 管理员在系统设置修改 `aiAssistant.purchaseCost` 后，插件会监听 `system/setting` 并同步商城商品价格。
-
-## 自动识别作业/比赛错题
-
-用户打开提交详情页 `/record/<rid>` 时，前端执行以下流程：
-
-1. 请求 `GET /ai-assistant/context?rid=<rid>`。
-2. 服务端根据记录关联的 `contest` 字段查询赛事文档：
-   - `tdoc.rule === 'homework'` → 来源类型为 `homework`；
-   - 其他规则 → 来源类型为 `contest`。
-3. 若记录为作业/比赛且状态为未通过：
-   - 在页面主栏顶部插入“AI 错题分析”区块，显示来源作业/比赛标题和当前题目；
-   - 作业直接自动调用 `POST /ai-assistant/analyze` 并展示结果；
-   - 比赛需满足 `ContestModel.isDone(tdoc)`：已结束则自动分析，未结束则展示“比赛尚未结束，比赛结束后才能使用 AI 错题分析。”且不发起模型请求。
-4. 服务端在 `/ai-assistant/analyze` 中再次校验比赛是否结束，防止绕过前端直接请求。
-5. 普通提交或已通过提交不触发自动分析，保留侧栏“分析这次提交”入口。
 
 ## 权限控制
 
@@ -194,7 +146,6 @@ JSON 请求示例：
 | 场景 | 错误类型 | HTTP 状态码 |
 |---|---|---|
 | 功能未启用 | `AiDisabledError` | 403 |
-| 比赛尚未结束（分析比赛记录） | `AiContestNotEndedError` | 403 |
 | 使用次数不足 | `AiInsufficientQuotaError` | 403 |
 | 未配置接口地址或模型、协议非法 | `AiNotConfiguredError` | 400 |
 | 请求超时 | `AiTimeoutError` | 504 |

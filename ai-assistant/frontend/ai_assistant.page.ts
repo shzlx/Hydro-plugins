@@ -196,68 +196,6 @@ addPage(new NamedPage('ai_assistant', () => {
     }
 }));
 
-async function fetchRecordContext(rid: string): Promise<any | null> {
-    try {
-        const response = await fetch(`/ai-assistant/context?rid=${encodeURIComponent(rid)}`, {
-            credentials: 'same-origin',
-            headers: { Accept: 'application/json' },
-        });
-        if (!response.ok) return null;
-        const data = await response.json();
-        return data?.ok ? data : null;
-    } catch (e) {
-        return null;
-    }
-}
-
-function blockedMessage(reason: string): string {
-    switch (reason) {
-        case 'disabled':
-            return '管理员尚未启用 AI 错题分析功能（系统设置 → 开启「启用 AI 错题分析」）。';
-        case 'not_configured':
-            return '管理员尚未配置大模型接口地址或模型名称，暂时无法分析。';
-        case 'contest_not_ended':
-            return '比赛尚未结束，比赛结束后才能使用 AI 错题分析。';
-        case 'no_quota':
-            return '当前没有可用的 AI 错题分析使用次数，请先前往硬币商城购买。';
-        case 'shop_unavailable':
-            return '未检测到可用的硬币商城插件或次数商品，暂时无法购买使用次数，请联系管理员。';
-        default:
-            return '当前记录暂不支持 AI 错题分析。';
-    }
-}
-
-async function runAutoAnalysis(rid: string, content: HTMLElement) {
-    content.textContent = '';
-    content.appendChild(createElement('p', undefined, 'AI 正在自动分析当前错题，请稍候……'));
-    try {
-        const response = await fetch('/ai-assistant/analyze', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ source: 'record', rid }),
-        });
-        let data: any = null;
-        try {
-            data = await response.json();
-        } catch (e) {
-            data = null;
-        }
-        if (!response.ok || !data || data.error || !data.ok) {
-            throw new Error(formatErrorMessage(data?.error) || `请求失败（HTTP ${response.status}）`);
-        }
-        renderAnalysis(content, data);
-    } catch (e: any) {
-        content.textContent = '';
-        const error = createElement('p', undefined, e?.message || '分析失败，请稍后重试。');
-        error.style.color = '#c0392b';
-        content.appendChild(error);
-    }
-}
-
 function addRecordSidebarEntry(rid: string) {
     if (document.getElementById('ai-assistant-side-entry')) return;
     const side = document.querySelector('.medium-3.columns');
@@ -275,61 +213,10 @@ function addRecordSidebarEntry(rid: string) {
     side.appendChild(section);
 }
 
-function createAutoAnalysisSection(context: any): { section: HTMLElement, content: HTMLElement } {
-    const sourceLabel = context.sourceType === 'homework' ? '作业' : '比赛';
-    const section = createElement('div', 'section');
-    section.id = 'ai-assistant-auto-section';
-    const header = createElement('div', 'section__header');
-    header.appendChild(createElement('h1', 'section__title', 'AI 错题分析'));
-    section.appendChild(header);
-    const body = createElement('div', 'section__body');
-    const problemLabel = `${context.problemTitle || '未命名题目'}${context.pid ? ` (#${context.pid})` : ''}`;
-    body.appendChild(createElement(
-        'p',
-        'help-text',
-        `来源${sourceLabel}：${context.sourceTitle || '未命名'} ｜ 当前题目：${problemLabel}`,
-    ));
-    const content = createElement('div', 'typo');
-    content.id = 'ai-assistant-auto-content';
-    body.appendChild(content);
-    section.appendChild(body);
-    return { section, content };
-}
-
-async function setupRecordDetailAutoAnalysis(rid: string) {
-    const context = await fetchRecordContext(rid);
-    if (!context || !['homework', 'contest'].includes(context.sourceType) || !context.isWrong) {
-        addRecordSidebarEntry(rid);
-        return;
-    }
-    const main = document.querySelector('.medium-9.columns') as HTMLElement | null;
-    if (!main || document.getElementById('ai-assistant-auto-section')) return;
-    const { section, content } = createAutoAnalysisSection(context);
-    main.insertBefore(section, main.firstChild);
-    if (context.sourceType === 'contest' && !context.contestEnded) {
-        content.appendChild(createElement('blockquote', 'warn', blockedMessage('contest_not_ended')));
-        return;
-    }
-    if (!context.canAnalyze) {
-        content.appendChild(createElement('p', undefined, blockedMessage(context.blockedReason)));
-        if (context.blockedReason === 'no_quota' && context.quotaGoodsId) {
-            const purchase = createElement('p');
-            const link = createElement('a', 'rounded primary button', `前往购买使用次数（${context.purchaseCost ?? '-'} 硬币 / 次）`);
-            link.href = `/coin/exchange/${context.quotaGoodsId}`;
-            purchase.appendChild(link);
-            content.appendChild(purchase);
-        }
-        return;
-    }
-    await runAutoAnalysis(rid, content);
-}
-
 addPage(new NamedPage('record_detail', () => {
     const user = (window as any).UserContext;
     if (!user || !user._id) return;
     const match = window.location.pathname.match(/\/record\/([0-9a-fA-F]{24})/);
     if (!match) return;
-    setupRecordDetailAutoAnalysis(match[1]).catch(() => {
-        addRecordSidebarEntry(match[1]);
-    });
+    addRecordSidebarEntry(match[1]);
 }));

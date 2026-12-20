@@ -1,7 +1,7 @@
 import { Context } from 'hydrooj';
 import { AI_SETTINGS_SCHEMA, AI_TEMPERATURE_SETTING } from './config';
 import {
-    AiAssistantAnalyzeHandler, AiAssistantContextHandler, AiAssistantHandler, AiAssistantRecordsHandler,
+    AiAssistantAnalyzeHandler, AiAssistantHandler, AiAssistantRecordsHandler,
 } from './handlers';
 import { ensureQuotaGoods, registerAiQuotaPurchaseModel } from './shop-integration';
 
@@ -41,7 +41,6 @@ export function apply(ctx: Context) {
     ctx.setting.SystemSetting(AI_TEMPERATURE_SETTING);
 
     ctx.Route('ai_assistant', '/ai-assistant', AiAssistantHandler);
-    ctx.Route('ai_assistant_context', '/ai-assistant/context', AiAssistantContextHandler);
     ctx.Route('ai_assistant_analyze', '/ai-assistant/analyze', AiAssistantAnalyzeHandler);
     ctx.Route('ai_assistant_records', '/ai-assistant/records', AiAssistantRecordsHandler);
 

@@ -1,13 +1,11 @@
 import { ObjectId } from 'mongodb';
 import { streamToBuffer } from '@hydrooj/utils/lib/utils';
 import {
-    ContestModel, Handler, PERM, PRIV, ProblemModel, RecordModel, RecordNotFoundError, PermissionError,
+    Handler, PERM, PRIV, ProblemModel, RecordModel, RecordNotFoundError, PermissionError,
     STATUS, STATUS_SHORT_TEXTS, STATUS_TEXTS, StorageModel, ValidationError,
 } from 'hydrooj';
 import { getAiConfig, isAiConfigured } from './config';
-import {
-    AiContestNotEndedError, AiDisabledError, AiInsufficientQuotaError, AiNotConfiguredError,
-} from './errors';
+import { AiDisabledError, AiInsufficientQuotaError, AiNotConfiguredError } from './errors';
 import { analyzeWrongQuestion, WrongQuestionInput } from './llm';
 import { consumeQuota, getQuota } from './quota';
 import { ensureQuotaGoods, getShopBridge } from './shop-integration';
@@ -127,37 +125,6 @@ function assertRecordPermission(handler: Handler, rdoc: any) {
     }
 }
 
-type ContestSourceInfo = {
-    tid: string;
-    type: 'homework' | 'contest';
-    rule: string;
-    title: string;
-    ended: boolean;
-};
-
-async function getRecordContestSource(domainId: string, rdoc: any): Promise<ContestSourceInfo | null> {
-    const raw = rdoc?.contest ? rdoc.contest.toString() : '';
-    if (!raw || raw.startsWith('0'.repeat(23)) || !/^[0-9a-fA-F]{24}$/.test(raw)) return null;
-    let tdoc: any;
-    try {
-        tdoc = await ContestModel.get(domainId, new ObjectId(raw));
-    } catch (e) {
-        return null;
-    }
-    if (!tdoc) return null;
-    return {
-        tid: tdoc.docId?.toString() || raw,
-        type: tdoc.rule === 'homework' ? 'homework' : 'contest',
-        rule: tdoc.rule || '',
-        title: tdoc.title || '',
-        ended: ContestModel.isDone(tdoc),
-    };
-}
-
-function isWrongSubmission(rdoc: any): boolean {
-    return typeof rdoc?.status === 'number' && !WRONG_RECORD_EXCLUDED_STATUSES.includes(rdoc.status);
-}
-
 async function listWrongRecords(handler: Handler, domainId: string) {
     const rows = await RecordModel.coll.find({
         domainId,
@@ -258,59 +225,6 @@ export class AiAssistantRecordsHandler extends Handler {
     }
 }
 
-export class AiAssistantContextHandler extends Handler {
-    async get(args: Record<string, any>) {
-        this.checkPriv(PRIV.PRIV_USER_PROFILE);
-        const domainId = String(args.domainId || 'system');
-        const ridRaw = typeof args.rid === 'string' ? args.rid.trim() : '';
-        if (!/^[0-9a-fA-F]{24}$/.test(ridRaw)) throw new ValidationError('rid');
-        const rdoc = await RecordModel.get(domainId, new ObjectId(ridRaw));
-        if (!rdoc) throw new RecordNotFoundError(ridRaw);
-        assertRecordPermission(this, rdoc);
-        const pdoc = await ProblemModel.get(domainId, rdoc.pid);
-        if (pdoc && !ProblemModel.canViewBy(pdoc, this.user)) {
-            throw new PermissionError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
-        }
-
-        const source = await getRecordContestSource(domainId, rdoc);
-        const wrong = isWrongSubmission(rdoc);
-        const cfg = getAiConfig();
-        const quota = await getQuota(this.user._id);
-        const shopAvailable = !!getShopBridge();
-        const quotaGoodsId = shopAvailable ? await ensureQuotaGoods() : null;
-        let blockedReason = '';
-        if (!source) blockedReason = 'not_assignment';
-        else if (!wrong) blockedReason = 'not_wrong';
-        else if (source.type === 'contest' && !source.ended) blockedReason = 'contest_not_ended';
-        else if (!cfg.enabled) blockedReason = 'disabled';
-        else if (!isAiConfigured(cfg)) blockedReason = 'not_configured';
-        else if (quota <= 0 && !quotaGoodsId) blockedReason = 'shop_unavailable';
-        else if (quota <= 0) blockedReason = 'no_quota';
-        const canAnalyze = !!(source && wrong && !blockedReason && quota > 0);
-
-        this.response.body = {
-            ok: true,
-            rid: ridRaw,
-            isWrong: wrong,
-            sourceType: source?.type || '',
-            sourceTitle: source?.title || '',
-            tid: source?.tid || '',
-            contestEnded: source ? source.ended : true,
-            enabled: cfg.enabled,
-            configured: isAiConfigured(cfg),
-            canAnalyze,
-            blockedReason,
-            quota,
-            hasQuota: quota > 0,
-            purchaseCost: cfg.purchaseCost,
-            shopAvailable,
-            quotaGoodsId: quotaGoodsId || null,
-            problemTitle: pdoc?.title || '',
-            pid: pdoc?.pid ?? pdoc?.docId ?? rdoc.pid,
-        };
-    }
-}
-
 export class AiAssistantAnalyzeHandler extends Handler {
     async post(args: Record<string, any>) {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
@@ -323,7 +237,6 @@ export class AiAssistantAnalyzeHandler extends Handler {
         const source = readField(args, 'source', 16) || (args.rid ? 'record' : 'manual');
         let input: WrongQuestionInput;
         let prefillRid = '';
-        let recordSource: ContestSourceInfo | null = null;
         if (source === 'record') {
             const ridRaw = readField(args, 'rid', 64, 'rid');
             if (!/^[0-9a-fA-F]{24}$/.test(ridRaw)) throw new ValidationError('rid');
@@ -335,10 +248,6 @@ export class AiAssistantAnalyzeHandler extends Handler {
             const pdoc = await ProblemModel.get(domainId, rdoc.pid);
             if (pdoc && !ProblemModel.canViewBy(pdoc, this.user)) {
                 throw new PermissionError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
-            }
-            recordSource = await getRecordContestSource(domainId, rdoc);
-            if (recordSource?.type === 'contest' && !recordSource.ended) {
-                throw new AiContestNotEndedError();
             }
             const statement = await getProblemStatementText(pdoc);
             const code = await getRecordCode(rdoc);
@@ -396,9 +305,6 @@ export class AiAssistantAnalyzeHandler extends Handler {
                 model: result.model,
                 elapsedMs: result.elapsedMs,
                 source,
-                sourceType: recordSource?.type || '',
-                sourceTitle: recordSource?.title || '',
-                tid: recordSource?.tid || '',
                 remainingQuota,
             },
         };
