@@ -8,7 +8,8 @@
     "**/node_modules",
     "**/bin",
     "**/dist",
-    "**/__mocks__"
+    "**/__mocks__",
+    "shop"
   ],
   "compilerOptions": {
     "target": "es2022",

@@ -5,8 +5,12 @@ import {
     STATUS, STATUS_SHORT_TEXTS, STATUS_TEXTS, StorageModel, ValidationError,
 } from 'hydrooj';
 import { getAiConfig, isAiConfigured } from './config';
-import { AiContestNotEndedError, AiDisabledError, AiNotConfiguredError } from './errors';
+import {
+    AiContestNotEndedError, AiDisabledError, AiInsufficientQuotaError, AiNotConfiguredError,
+} from './errors';
 import { analyzeWrongQuestion, WrongQuestionInput } from './llm';
+import { consumeQuota, getQuota } from './quota';
+import { ensureQuotaGoods, getShopBridge } from './shop-integration';
 
 const WRONG_RECORD_EXCLUDED_STATUSES = [
     STATUS.STATUS_WAITING,
@@ -196,15 +200,39 @@ async function listWrongRecords(handler: Handler, domainId: string) {
     return records;
 }
 
+const analysisLocks = new Map<number, Promise<void>>();
+
+async function withAnalysisLock<T>(uid: number, fn: () => Promise<T>): Promise<T> {
+    const previous = analysisLocks.get(uid) || Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const tail = previous.catch(() => {}).then(() => gate);
+    analysisLocks.set(uid, tail);
+    await previous.catch(() => {});
+    try {
+        return await fn();
+    } finally {
+        release();
+        if (analysisLocks.get(uid) === tail) analysisLocks.delete(uid);
+    }
+}
+
 export async function buildPageData(handler: any, domainId: string, extra: Record<string, any> = {}) {
     const cfg = getAiConfig();
     const records = await listWrongRecords(handler, domainId);
+    const quota = await getQuota(handler.user._id);
+    const shopAvailable = !!getShopBridge();
+    const quotaGoodsId = shopAvailable ? await ensureQuotaGoods() : null;
     return {
         records,
         prefillRid: extra.prefillRid || '',
         enabled: cfg.enabled,
         configured: isAiConfigured(cfg),
         modelName: cfg.model,
+        quota,
+        purchaseCost: cfg.purchaseCost,
+        shopAvailable,
+        quotaGoodsId: quotaGoodsId || null,
         result: extra.result || null,
     };
 }
@@ -247,12 +275,18 @@ export class AiAssistantContextHandler extends Handler {
         const source = await getRecordContestSource(domainId, rdoc);
         const wrong = isWrongSubmission(rdoc);
         const cfg = getAiConfig();
+        const quota = await getQuota(this.user._id);
+        const shopAvailable = !!getShopBridge();
+        const quotaGoodsId = shopAvailable ? await ensureQuotaGoods() : null;
         let blockedReason = '';
         if (!source) blockedReason = 'not_assignment';
         else if (!wrong) blockedReason = 'not_wrong';
         else if (source.type === 'contest' && !source.ended) blockedReason = 'contest_not_ended';
         else if (!cfg.enabled) blockedReason = 'disabled';
         else if (!isAiConfigured(cfg)) blockedReason = 'not_configured';
+        else if (quota <= 0 && !quotaGoodsId) blockedReason = 'shop_unavailable';
+        else if (quota <= 0) blockedReason = 'no_quota';
+        const canAnalyze = !!(source && wrong && !blockedReason && quota > 0);
 
         this.response.body = {
             ok: true,
@@ -264,8 +298,13 @@ export class AiAssistantContextHandler extends Handler {
             contestEnded: source ? source.ended : true,
             enabled: cfg.enabled,
             configured: isAiConfigured(cfg),
-            canAnalyze: !!(source && wrong && !blockedReason),
+            canAnalyze,
             blockedReason,
+            quota,
+            hasQuota: quota > 0,
+            purchaseCost: cfg.purchaseCost,
+            shopAvailable,
+            quotaGoodsId: quotaGoodsId || null,
             problemTitle: pdoc?.title || '',
             pid: pdoc?.pid ?? pdoc?.docId ?? rdoc.pid,
         };
@@ -333,9 +372,18 @@ export class AiAssistantAnalyzeHandler extends Handler {
             throw new ValidationError('source');
         }
 
-        let result;
+        let result: any;
+        let remainingQuota = 0;
         try {
-            result = await analyzeWrongQuestion(input, cfg);
+            await withAnalysisLock(this.user._id, async () => {
+                const available = await getQuota(this.user._id);
+                if (available <= 0) throw new AiInsufficientQuotaError();
+                result = await analyzeWrongQuestion(input, cfg);
+                // Only deduct after the analysis has succeeded and produced a valid result.
+                const consumed = await consumeQuota(this.user._id, 1);
+                if (!consumed.ok) throw new AiInsufficientQuotaError();
+                remainingQuota = consumed.remaining;
+            });
         } catch (e) {
             this.ctx.logger.warn('AI analysis failed: %s', e?.message || e);
             throw e;
@@ -351,6 +399,7 @@ export class AiAssistantAnalyzeHandler extends Handler {
                 sourceType: recordSource?.type || '',
                 sourceTitle: recordSource?.title || '',
                 tid: recordSource?.tid || '',
+                remainingQuota,
             },
         };
         if (this.request.json) {

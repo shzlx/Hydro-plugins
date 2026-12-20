@@ -10,6 +10,7 @@
   - 手动填写题目描述、代码、语言与评测结果。
   - **作业/比赛自动分析**：从作业或比赛查看未通过提交详情时，自动识别来源作业/比赛与当前题目，并立即展示分析结果，无需再次选择或手动触发。
 - **比赛时间限制**：比赛记录只有在比赛结束后才允许分析；进行中的比赛不发起模型请求，服务端接口同样拦截。
+- **使用次数与硬币商城联动**：需先通过 `@shzlx/shop` 购买使用次数；未购买或次数不足禁止分析；仅分析成功并生成结果后扣减 1 次，失败、超时或异常不扣次数。
 - **结构化输出**：错误原因、知识点定位、解题思路、改进建议、易错点提示，统一返回并渲染。
 - **异常处理与权限控制**：区分功能未启用、配置缺失、超时、上游错误、非法响应、比赛未结束、无权限等场景。
 
@@ -22,6 +23,8 @@ plugins/ai-assistant/
 ├── handlers.ts               # 页面与 API 处理器、权限和来源识别
 ├── llm.ts                    # 提示词渲染、OpenAI 兼容接口调用、JSON 解析与归一化
 ├── errors.ts                 # 自定义错误类型与状态码
+├── quota.ts                  # 用户使用次数存取、原子扣减与日志
+├── shop-integration.ts       # @shzlx/shop runtime bridge 接入与商品同步
 ├── templates/
 │   └── ai_assistant.html     # 错题分析页面（含表单回退渲染）
 ├── frontend/
@@ -42,19 +45,21 @@ git submodule update --init --recursive
 git submodule update --remote plugins
 ```
 
-若当前为本地初始化的 `plugins` 子模块（尚未配置远程地址），插件源码已位于 `plugins/ai-assistant`，无需额外复制。
+若当前为已初始化的 `plugins` 子模块，插件源码已位于 `plugins/ai-assistant`；如需拉取插件仓库更新可执行 `git -C plugins pull --ff-only`。
 
-1. 在 `~/.hydro/addon.json`（或对应 profile 的 `addon.json`）中加入插件绝对路径：
+1. 插件依赖 `@shzlx/shop`，其源码已放置于 `plugins/shop`。在 `~/.hydro/addon.json`（或对应 profile 的 `addon.json`）中加入两个插件绝对路径，并将 `shop` 放在 `ai-assistant` 之前：
 
    ```json
    [
      "@hydrooj/ui-default",
+     "/path/to/Hydro/plugins/shop",
      "/path/to/Hydro/plugins/ai-assistant"
    ]
    ```
 
 2. 重启 Hydro 开发实例。
-3. 管理员登录 → **系统设置 → AI 错题分析**，填写配置并勾选“启用 AI 错题分析”，保存。
+3. 管理员登录 → **系统设置 → AI 错题分析**，填写配置、设置每次购买所需积分并勾选“启用 AI 错题分析”，保存。
+4. 启动后会自动在硬币商城创建/同步「AI 错题分析使用次数（1 次）」商品（无限库存，购买处理器 `ai_assistant_quota`），用户可在 `/ai-assistant` 页面点击购买链接进入商城兑换。
 
 > 当前运行中的 Hydro 实例修改插件代码后需要重启才会加载新代码。
 >
@@ -71,6 +76,7 @@ git submodule update --remote plugins
 | `aiAssistant.apiKey` | 空 | API 密钥；secret 字段，保存后不回显；留空时不发送 `Authorization` 请求头（适配免鉴权本地模型） |
 | `aiAssistant.model` | `gpt-4o-mini` | 模型名称 |
 | `aiAssistant.promptTemplate` | 内置中文错题分析模板 | 支持占位符 `{{title}}`、`{{problem}}`、`{{language}}`、`{{verdict}}`、`{{judgeDetail}}`、`{{code}}` |
+| `aiAssistant.purchaseCost` | `10` | 每次购买 1 次 AI 分析使用次数所需积分（Hydro 硬币），范围 1~1000000；保存后自动同步商城商品价格 |
 | `aiAssistant.temperature` | `0.2` | 采样温度，范围 0~2，可填小数；使用 `float` 类型注册以兼容 Hydro 设置保存流程 |
 | `aiAssistant.maxTokens` | `2048` | 最大输出 token，范围 64~8192 |
 | `aiAssistant.timeoutMs` | `60000` | 请求超时（毫秒），范围 1000~300000 |
@@ -100,12 +106,17 @@ git submodule update --remote plugins
   "configured": true,
   "canAnalyze": true,
   "blockedReason": "",
+  "quota": 2,
+  "hasQuota": true,
+  "purchaseCost": 15,
+  "shopAvailable": true,
+  "quotaGoodsId": 1,
   "problemTitle": "A+B 错题",
   "pid": "P1000"
 }
 ```
 
-`blockedReason` 可能值：`contest_not_ended`、`disabled`、`not_configured`、`not_wrong`、`not_assignment`。
+`blockedReason` 可能值：`contest_not_ended`、`disabled`、`not_configured`、`no_quota`、`shop_unavailable`、`not_wrong`、`not_assignment`。
 
 ### `/ai-assistant/analyze` 请求与响应
 
@@ -139,10 +150,20 @@ JSON 请求示例：
     "source": "record",
     "sourceType": "homework",
     "sourceTitle": "周末作业一",
-    "tid": "6b26729ac63140dfa158394b"
+    "tid": "6b26729ac63140dfa158394b",
+    "remainingQuota": 1
   }
 }
 ```
+
+## 使用次数与商店购买
+
+- 使用次数按用户保存于 MongoDB `ai_assistant_quota` 集合，购买与扣减记录写入 `ai_assistant_quota_log`。
+- 插件通过 `@shzlx/shop` 提供的 runtime `shopBridge` 注册购买处理器 `ai_assistant_quota`，并自动维护商品（`goodsType: 'item'`、`num: -1`、`redirectUrl: '/ai-assistant'`）。
+- 用户在商城兑换该商品时，Shop 扣除对应硬币并调用购买处理器；处理器按购买数量原子增加使用次数。
+- 发起分析前校验使用次数，次数为 0 时返回 403 `AiInsufficientQuotaError`，前端不发起模型请求。
+- 仅当模型返回有效结构化结果后原子扣除 1 次；分析失败、超时、上游异常、合法 JSON 校验失败等均不扣次数。
+- 管理员在系统设置修改 `aiAssistant.purchaseCost` 后，插件会监听 `system/setting` 并同步商城商品价格。
 
 ## 自动识别作业/比赛错题
 
@@ -174,6 +195,7 @@ JSON 请求示例：
 |---|---|---|
 | 功能未启用 | `AiDisabledError` | 403 |
 | 比赛尚未结束（分析比赛记录） | `AiContestNotEndedError` | 403 |
+| 使用次数不足 | `AiInsufficientQuotaError` | 403 |
 | 未配置接口地址或模型、协议非法 | `AiNotConfiguredError` | 400 |
 | 请求超时 | `AiTimeoutError` | 504 |
 | 网络失败 | `AiNetworkError` | 502 |

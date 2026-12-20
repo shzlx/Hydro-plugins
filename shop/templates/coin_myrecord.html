@@ -1,0 +1,87 @@
+{% import "components/paginator.html" as paginator with context %}
+{% import "components/nothing.html" as nothing with context %}
+{% extends "coin_base.html" %}
+{% block coin_content %}
+<div class="section">
+    <div class="section__header">
+        <h1 class="section__title">{{ _('coin_myrecord') }}</h1>
+    </div>
+    <div class="section__body">
+        <form method="get" class="row">
+            <div class="medium-5 columns">
+                {{ form.form_text({
+                    label:'关键字',
+                    name:'keyword',
+                    value:keyword|default(''),
+                    placeholder:'关键字搜索'
+                }) }}
+            </div>
+            <div class="medium-5 columns">
+                {{ form.form_text({
+                    label:'物件ID',
+                    name:'objectId',
+                    value:objectId|default(''),
+                    placeholder:'例如：badge:3'
+                }) }}
+            </div>
+            <div class="medium-2 columns">
+                <button type="submit" class="rounded primary button">{{ _('搜索') }}</button>
+                <a href="{{ url('coin_myrecord') }}" class="rounded button">{{ _('清除') }}</a>
+            </div>
+        </form>
+    </div>
+    <div class="section__body no-padding">
+        {% if not bills.length %}
+        {{ nothing.render('没有兑换纪录！') }}
+        {% else %}
+        <table class="data-table">
+            <colgroup>
+                <col class="col--time" style="width:6rem">
+                <col class="col--uid" style="width:12rem">
+                <col class="col--uid" style="width:12rem">
+                <col class="col--amount" style="width:4rem">
+                <col class="col--text">
+                <col class="col--audit" style="width:6rem">
+            </colgroup>
+            <thead>
+                <tr>
+                    <th>{{ _('Time') }}</th>
+                    <th>{{ _('发放者') }}</th>
+                    <th>{{ _('接收者') }}</th>
+                    <th>{{ _('数额') }}</th>
+                    <th>{{ _('原因') }}</th>
+                    <th>{{ _('状态') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {%- for bill in bills -%}
+                <tr data-uid="{{ udoc.uid }}">
+                    <td>{{ datetimeSpan(bill._id)|safe }}</td>
+                    <td>{{ user.render_inline(udict[bill.rootId],avatar=false,badge=false,inline=false) }}</td>
+                    <td>
+                        <a href="{{ url('coin_bill',query={uid:bill.userId}) }}">
+                            {{ user.render_inline(udict[bill.userId],avatar=false,badge=false,inline=false) }}
+                        </a>
+                    </td>
+                    <td>{{ bill.amount }}</td>
+                    <td>{{ bill.text }}</td>
+                    <td>
+                        {% if bill.auditStatus == 'pending' %}
+                        <span style="color:orange;">待审核</span>
+                        {% elif bill.auditStatus == 'approved' %}
+                        <span style="color:green;">已通过</span>
+                        {% elif bill.auditStatus == 'rejected' %}
+                        <span style="color:red;">已拒绝</span>
+                        {% else %}
+                        -
+                        {% endif %}
+                    </td>
+                </tr>
+                {%- endfor -%}
+            </tbody>
+        </table>
+        {{ paginator.render(page, upcount) }}
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

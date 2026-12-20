@@ -16,6 +16,9 @@
 - 提交详情页 `/record/<rid>` 支持作业/比赛错题自动分析：自动识别来源作业与当前错题，立即请求分析并展示结构化结果，无需再次选择题目或手动触发。
 - 比赛记录增加比赛结束校验：仅当 `ContestModel.isDone(tdoc)` 为真时允许分析；未结束返回 403 `AiContestNotEndedError`，前端不发起模型请求并展示提示。
 - 分析响应 `meta` 增加 `sourceType`、`sourceTitle`、`tid` 字段，便于追踪来源。
+- 接入 `@shzlx/shop`（源码位于 `plugins/shop`）：自动创建/同步 AI 使用次数商品，注册购买处理器增加使用次数，分析前校验剩余次数，成功并生成结果后扣减 1 次，失败/超时/异常不扣次数。
+- 系统设置新增 `aiAssistant.purchaseCost`（每次购买所需积分/硬币），默认 10；保存后自动同步商城商品价格。
+- 页面与 context 接口展示剩余次数、购买入口；次数不足时禁用分析按钮并返回 `AiInsufficientQuotaError`。
 
 ### 修复
 

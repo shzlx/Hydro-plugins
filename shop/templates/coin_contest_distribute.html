@@ -1,0 +1,104 @@
+{% extends "layout/basic.html" %}
+{% import "components/user.html" as user with context %}
+{% block content %}
+<div class="row">
+  <div class="medium-9 columns">
+    <div class="section">
+      <div class="section__header">
+        <h1 class="section__title">
+          {% if isHomework %}{{ _('Homework') }}{% else %}{{ _('Contest') }}{% endif %}
+          - {{ tdoc.title }} - {{ _('contest_coin_distribute') }}
+        </h1>
+      </div>
+      <div class="section__body">
+        <p>{{ _('Each AC awards') }} <strong>{{ coinAmount }}</strong> {{ _('coins') }}{% if isHomework %}{{ _('(homework)') }}{% else %}{{ _('(contest)') }}{% endif %}</p>
+        <p>{{ _('Total') }}: <strong>{{ distributions|length }}</strong> {{ _('users') }}, <strong>{{ totalCoins }}</strong> {{ _('coins') }}</p>
+        {% if isDistributed %}
+          <div class="message error">
+            <span class="icon icon-error"></span> {{ _('该作业/比赛已发放过硬币，不可重复发放。') }}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+    {% if distributions|length > 0 %}
+    <div class="section">
+      <form method="post">
+        <input type="hidden" name="tid" value="{{ tdoc.docId }}">
+        <div class="section__body no-padding">
+          <table class="data-table">
+            <colgroup>
+              <col class="col--checkbox">
+              <col class="col--user">
+              <col class="col--ac">
+              <col class="col--coin">
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="col--checkbox">
+                  <label class="compact checkbox">
+                    <input type="checkbox" name="select_all" data-checkbox-toggle="uids" {% if isDistributed %}disabled{% endif %}>
+                  </label>
+                </th>
+                <th class="col--user">{{ _('User') }}</th>
+                <th class="col--ac">{{ _('AC Count') }}</th>
+                <th class="col--coin">{{ _('Coins') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+            {%- for d in distributions -%}
+              <tr>
+                <td class="col--checkbox">
+                  <label class="compact checkbox">
+                    <input type="checkbox" name="uids" value="{{ d.uid }}" data-checkbox-group="uids" data-checkbox-range checked {% if isDistributed %}disabled{% endif %}>
+                  </label>
+                </td>
+                <td class="col--user">
+                  {% if udict[d.uid] %}
+                    {{ user.render_inline(udict[d.uid], badge=false) }}
+                  {% else %}
+                    UID: {{ d.uid }}
+                  {% endif %}
+                </td>
+                <td class="col--ac">{{ d.acCount }}</td>
+                <td class="col--coin">{{ d.coins }}</td>
+              </tr>
+            {%- endfor -%}
+            </tbody>
+          </table>
+        </div>
+        <div class="section__body">
+          {% if not isDistributed %}
+            <button type="submit" class="rounded primary button" onclick="return confirm('{{ _('Confirm distribute coins?') }}')">
+              {{ _('Distribute Coins') }}
+            </button>
+          {% else %}
+            <button type="button" class="rounded button disabled" disabled>
+              {{ _('Already Distributed') }}
+            </button>
+          {% endif %}
+          <a class="rounded button" href="{% if isHomework %}{{ url('homework_detail', tid=tdoc.docId) }}{% else %}{{ url('contest_manage', tid=tdoc.docId) }}{% endif %}">
+            {{ _('Cancel') }}
+          </a>
+        </div>
+      </form>
+    </div>
+    {% else %}
+    <div class="section">
+      <div class="section__body">
+        <p>{{ _('No AC submissions found in this contest/homework.') }}</p>
+        <a class="rounded button" href="{% if isHomework %}{{ url('homework_detail', tid=tdoc.docId) }}{% else %}{{ url('contest_manage', tid=tdoc.docId) }}{% endif %}">
+          {{ _('Back') }}
+        </a>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+  <div class="medium-3 columns">
+    {% if isHomework %}
+      {% include 'partials/homework_sidebar.html' %}
+    {% else %}
+      {% include 'partials/contest_sidebar_management.html' %}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

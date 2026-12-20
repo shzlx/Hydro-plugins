@@ -12,6 +12,12 @@ export const AiContestNotEndedError = CreateError(
     '比赛尚未结束，比赛结束后才能使用 AI 错题分析。',
 );
 
+export const AiInsufficientQuotaError = CreateError(
+    'AiInsufficientQuotaError',
+    ForbiddenError,
+    'AI 错题分析使用次数不足，请先前往硬币商城购买使用次数。',
+);
+
 export const AiNotConfiguredError = CreateError(
     'AiNotConfiguredError',
     UserFacingError,

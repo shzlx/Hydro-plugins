@@ -81,8 +81,28 @@ function renderAnalysis(container: HTMLElement, data: any) {
     ));
 
     if (data?.meta) {
-        const meta = createElement('p', 'help-text', `模型：${data.meta.model || '-'}，耗时：${data.meta.elapsedMs ?? '-'} ms`);
+        const remaining = typeof data.meta.remainingQuota === 'number'
+            ? `，本次扣除 1 次，剩余使用次数：${data.meta.remainingQuota} 次`
+            : '';
+        const meta = createElement('p', 'help-text', `模型：${data.meta.model || '-'}，耗时：${data.meta.elapsedMs ?? '-'} ms${remaining}`);
         container.appendChild(meta);
+    }
+}
+
+function applyQuotaValue(value: any) {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num < 0) return;
+    const quotaEl = document.getElementById('ai-assistant-quota-value');
+    if (quotaEl) {
+        quotaEl.textContent = String(num);
+        quotaEl.setAttribute('data-quota', String(num));
+    }
+    const panelEl = document.getElementById('ai-assistant-panel');
+    if (panelEl) panelEl.dataset.quota = String(num);
+    if (num <= 0) {
+        document.querySelectorAll('.ai-assistant-submit').forEach((button) => {
+            (button as HTMLButtonElement).disabled = true;
+        });
     }
 }
 
@@ -111,6 +131,10 @@ async function submitAnalysisForm(form: HTMLFormElement) {
     const panel = document.getElementById('ai-assistant-panel');
     if (!panel || panel.dataset.enabled !== 'true') {
         showResultState('error', 'AI 错题分析未启用或未完成配置，请联系管理员。');
+        return;
+    }
+    if (Number(panel.dataset.quota) <= 0) {
+        showResultState('error', 'AI 错题分析使用次数不足，请先前往硬币商城购买使用次数。');
         return;
     }
     const submitButton = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
@@ -145,6 +169,9 @@ async function submitAnalysisForm(form: HTMLFormElement) {
             throw new Error(formatErrorMessage(data?.error) || `请求失败（HTTP ${response.status}）`);
         }
         showResultState('success', data);
+        if (data?.meta && typeof data.meta.remainingQuota === 'number') {
+            applyQuotaValue(data.meta.remainingQuota);
+        }
         const section = document.getElementById('ai-assistant-result-section');
         if (section?.scrollIntoView) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e: any) {
@@ -152,8 +179,8 @@ async function submitAnalysisForm(form: HTMLFormElement) {
     } finally {
         form.dataset.busy = '0';
         if (submitButton) {
-            submitButton.disabled = false;
             submitButton.textContent = originalText;
+            submitButton.disabled = panel.dataset.enabled !== 'true' || Number(panel.dataset.quota) <= 0;
         }
     }
 }
@@ -191,6 +218,10 @@ function blockedMessage(reason: string): string {
             return '管理员尚未配置大模型接口地址或模型名称，暂时无法分析。';
         case 'contest_not_ended':
             return '比赛尚未结束，比赛结束后才能使用 AI 错题分析。';
+        case 'no_quota':
+            return '当前没有可用的 AI 错题分析使用次数，请先前往硬币商城购买。';
+        case 'shop_unavailable':
+            return '未检测到可用的硬币商城插件或次数商品，暂时无法购买使用次数，请联系管理员。';
         default:
             return '当前记录暂不支持 AI 错题分析。';
     }
@@ -281,6 +312,13 @@ async function setupRecordDetailAutoAnalysis(rid: string) {
     }
     if (!context.canAnalyze) {
         content.appendChild(createElement('p', undefined, blockedMessage(context.blockedReason)));
+        if (context.blockedReason === 'no_quota' && context.quotaGoodsId) {
+            const purchase = createElement('p');
+            const link = createElement('a', 'rounded primary button', `前往购买使用次数（${context.purchaseCost ?? '-'} 硬币 / 次）`);
+            link.href = `/coin/exchange/${context.quotaGoodsId}`;
+            purchase.appendChild(link);
+            content.appendChild(purchase);
+        }
         return;
     }
     await runAutoAnalysis(rid, content);

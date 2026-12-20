@@ -1,0 +1,55 @@
+{% extends "coin_base.html" %}
+{% block coin_content %}
+<div class="section">
+    <div class="section__header">
+        <h1 class="section__title">{{ _('coin_exchange') }}</h1>
+        <div class="section__tools">
+            目前硬币数量: {{ udoc['coin_now']|default('0') }}
+        </div>
+    </div>
+    <div class="section__body typo richmedia">
+        <p>{{ _('物件ID：') }}{{ goods.objectId|default('-') }}</p>
+        <p>{{ _('商品名称：') }}{{ _(goods.name) }}</p>
+        {% if goods.redirectUrl %}
+        <!--<p>{{ _('购买后跳转：') }}{{ goods.redirectUrl }}</p>-->
+        {% endif %}
+        <div>
+            <p>{{ _('商品描述：') }}</p>
+            <div class="typo richmedia">
+                {% if goods.descriptionFormat == 'html' %}
+                    {{ goods.description|default('')|safe }}
+                {% else %}
+                    {{ goods.description|default('')|markdown|safe }}
+                {% endif %}
+            </div>
+        </div>
+        <p>{{ _('商品价格：') }}{{ goods.price}}</p>
+        <p>{{ _('商品类型：') }}{% if goods.goodsType == 'physical' %}实物{% elif goods.goodsType == 'badge' %}徽章{% else %}道具{% endif %}</p>
+        <p>{{ _('商品库存：') }}{% if goods.num < 0 %}无限{% else %}{{ goods.num }}{% endif %}</p>
+        {% if goods.goodsType == 'physical' %}
+        <blockquote class="note typo">
+            <p>⚠️ 此商品为实物，兑换后需要管理员审核通过后才会发放。</p>
+        </blockquote>
+        {% endif %}
+        <form method="post">
+            {{ form.form_text({
+                label:'商品数量',
+                name:'num',
+                value:'1',
+                autofocus:true,
+                required:true
+                }) }}
+            <div class="row">
+                <div class="columns">
+                    <button type="submit" class="rounded primary button">
+                        {{ _('兑换') }}
+                    </button>
+                    <button type="button" class="rounded button" onclick="window.history.go(-1)">
+                        {{ _('Cancel') }}
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

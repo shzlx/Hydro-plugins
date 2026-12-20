@@ -1,0 +1,66 @@
+{% extends "coin_base.html" %}
+{% block coin_content %}
+<div class="section">
+    <div class="section__header">
+        <h1 class="section__title">{{ _('goods_add') }}</h1>
+    </div>
+    <div class="section__body">
+        <form method="post">
+            {{ form.form_text({
+                label:'物件 ID（可重复）',
+                name:'objectId',
+                placeholder:'例如：problem-1001'
+                }) }}
+            {{ form.form_text({
+                label:'购买后跳转连结（选填）',
+                name:'redirectUrl',
+                placeholder:'例如：/problem/1001 或 https://example.com'
+                }) }}
+            <label>{{ _('商品类型') }}</label>
+            <select class="medium-3" name="goodsType">
+                <option value="item" selected>道具（直接生效）</option>
+                <option value="badge">徽章（直接生效）</option>
+                <option value="physical">实物（需审核）</option>
+            </select>
+            {{ form.form_text({
+                label:'商品名称',
+                name:'name',
+                autofocus:true,
+                required:true
+                }) }}
+            {{ form.form_textarea({
+                columns:null,
+                label:'商品描述（Markdown）',
+                name:'description',
+                placeholder:'输入商品描述，支援 Markdown 语法'
+                }) }}
+            <label>{{ _('描述渲染格式') }}</label>
+            <select class="medium-3" name="descriptionFormat">
+                <option value="markdown" selected>Markdown（相容旧资料）</option>
+                <option value="html">HTML（直接渲染）</option>
+            </select>
+            {{ form.form_text({
+                label:'商品价格',
+                name:'price',
+                required:true
+                }) }}
+            {{ form.form_text({
+                label:'商品数量',
+                name:'num',
+                placeholder:'输入 -1 表示无限供应',
+                required:true
+                }) }}
+            <div class="row">
+                <div class="columns">
+                    <button type="submit" class="rounded primary button">
+                        {{ _('Add') }}
+                    </button>
+                    <button type="button" class="rounded button" onclick="window.history.go(-1)">
+                        {{ _('Cancel') }}
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

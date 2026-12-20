@@ -44,11 +44,24 @@
         {% else %}
           <p>当前模型：<code>{{ modelName }}</code></p>
         {% endif %}
-        <p>选择你最近的未通过提交，或手动填写一道错题，AI 将返回错误原因、知识点定位、解题思路、改进建议与易错点提示。</p>
+        <p>剩余 AI 错题分析使用次数：<strong id="ai-assistant-quota-value" data-quota="{{ quota }}">{{ quota }}</strong> 次</p>
+        {% if enabled and configured and quota <= 0 %}
+          <blockquote class="warn">
+            <p>当前没有可用的 AI 错题分析使用次数，请先前往硬币商城购买后再发起分析。</p>
+            {% if shopAvailable and quotaGoodsId %}
+              <p><a class="rounded primary button" href="/coin/exchange/{{ quotaGoodsId }}">前往购买使用次数（{{ purchaseCost }} 硬币 / 次）</a></p>
+            {% else %}
+              <p>未检测到可用的硬币商城插件或商品，请联系管理员。</p>
+            {% endif %}
+          </blockquote>
+        {% elif enabled and configured and shopAvailable and quotaGoodsId %}
+          <p><a href="/coin/exchange/{{ quotaGoodsId }}">购买更多使用次数（{{ purchaseCost }} 硬币 / 次）</a></p>
+        {% endif %}
+        <p>选择你最近的未通过提交，或手动填写一道错题，AI 将返回错误原因、知识点定位、解题思路、改进建议与易错点提示。每次分析成功并生成结果后扣除 1 次使用次数，分析失败、超时或异常不扣次数。</p>
       </div>
     </div>
 
-    <div class="section" id="ai-assistant-panel" data-enabled="{{ 'true' if (enabled and configured) else 'false' }}">
+    <div class="section" id="ai-assistant-panel" data-enabled="{{ 'true' if (enabled and configured) else 'false' }}" data-quota="{{ quota }}">
       <div class="section__header">
         <h1 class="section__title">从我的错题中选择</h1>
       </div>
@@ -66,7 +79,7 @@
               {% endfor %}
             </select>
           </div></div>
-          <button type="submit" class="rounded primary button ai-assistant-submit">开始分析</button>
+          <button type="submit" class="rounded primary button ai-assistant-submit" {% if not enabled or not configured or quota <= 0 %}disabled{% endif %}>开始分析</button>
         </form>
         {% else %}
           <p>暂无未通过的提交记录，可在下方手动提交错题。</p>
@@ -107,7 +120,7 @@
             <label for="ai-manual-detail">错误信息 / 评测详情（可选）</label>
             <textarea id="ai-manual-detail" name="judgeDetail" class="textbox" rows="3" placeholder="例如：测试点 #3 输出错误，或编译报错信息"></textarea>
           </div></div>
-          <button type="submit" class="rounded primary button ai-assistant-submit">开始分析</button>
+          <button type="submit" class="rounded primary button ai-assistant-submit" {% if not enabled or not configured or quota <= 0 %}disabled{% endif %}>开始分析</button>
         </form>
       </div>
     </details>
@@ -149,7 +162,7 @@
           <li>{{ item }}</li>
           {% endfor %}
         </ul>
-        <p class="help-text">模型：{{ result.meta.model }}，耗时：{{ result.meta.elapsedMs }} ms</p>
+        <p class="help-text">模型：{{ result.meta.model }}，耗时：{{ result.meta.elapsedMs }} ms{% if result.meta.remainingQuota is defined %}，本次扣除 1 次，剩余使用次数：{{ result.meta.remainingQuota }} 次{% endif %}</p>
         {% endif %}
       </div>
     </div>

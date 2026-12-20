@@ -49,6 +49,7 @@ export const AI_CONFIG_DEFAULTS = {
     apiKey: '',
     model: 'gpt-4o-mini',
     promptTemplate: DEFAULT_PROMPT_TEMPLATE,
+    purchaseCost: 10,
     temperature: 0.2,
     maxTokens: 2048,
     timeoutMs: 60000,
@@ -76,6 +77,12 @@ export const AI_SETTINGS_SCHEMA = Schema.object({
             .role('textarea')
             .default(AI_CONFIG_DEFAULTS.promptTemplate)
             .description('提示词模板，支持占位符：{{title}} {{problem}} {{language}} {{verdict}} {{judgeDetail}} {{code}}'),
+        purchaseCost: Schema.number()
+            .min(1)
+            .max(1000000)
+            .step(1)
+            .default(AI_CONFIG_DEFAULTS.purchaseCost)
+            .description('在硬币商城购买 1 次 AI 错题分析使用次数所需积分（Hydro 硬币）。保存后会自动同步商城商品价格。'),
         maxTokens: Schema.number()
             .min(64)
             .max(8192)
@@ -113,6 +120,7 @@ export interface AiAssistantConfig {
     apiKey: string;
     model: string;
     promptTemplate: string;
+    purchaseCost: number;
     temperature: number;
     maxTokens: number;
     timeoutMs: number;
@@ -142,6 +150,7 @@ export function getAiConfig(): AiAssistantConfig {
         promptTemplate: typeof promptTemplate === 'string' && promptTemplate.trim()
             ? promptTemplate
             : DEFAULT_PROMPT_TEMPLATE,
+        purchaseCost: Math.min(1000000, Math.max(1, Math.round(readNumber('purchaseCost', AI_CONFIG_DEFAULTS.purchaseCost)))),
         temperature: Math.min(2, Math.max(0, readNumber('temperature', AI_CONFIG_DEFAULTS.temperature))),
         maxTokens: Math.min(8192, Math.max(64, Math.round(readNumber('maxTokens', AI_CONFIG_DEFAULTS.maxTokens)))),
         timeoutMs: Math.min(300000, Math.max(1000, Math.round(readNumber('timeoutMs', AI_CONFIG_DEFAULTS.timeoutMs)))),
