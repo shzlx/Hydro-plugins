@@ -22,7 +22,7 @@ jobs:
       matrix:
         include:
           - dir: ai-assistant
-            name: '@hydrooj/ai-assistant'
+            name: '@shzlx/ai-assistant'
           - dir: shop
             name: '@shzlx/shop'
     steps:

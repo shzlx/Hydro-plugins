@@ -1,5 +1,5 @@
 {
-    "name": "@hydrooj/ai-assistant",
+    "name": "@shzlx/ai-assistant",
     "version": "0.1.0",
     "description": "AI powered wrong-problem analysis plugin for Hydro",
     "main": "index.ts",

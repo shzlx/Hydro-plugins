@@ -1,6 +1,6 @@
 # 版本更新说明
 
-本文件记录 `@hydrooj/ai-assistant` 的版本变更。
+本文件记录 `@shzlx/ai-assistant` 的版本变更。
 
 ## 0.1.0 - 2026-12-19
 
