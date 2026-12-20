@@ -25,6 +25,8 @@ jobs:
             name: '@shzlx/ai-assistant'
           - dir: shop
             name: '@shzlx/shop'
+          - dir: users_manage
+            name: '@shzlx/users_manage'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
